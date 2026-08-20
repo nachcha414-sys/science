@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nutrient Eye Quiz - AR Science Game</title>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Tone.js for Sound Effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <!-- MediaPipe Libraries for Face Mesh and Camera -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a; /* Dark background as fallback */
+            color: white;
+            user-select: none;
+        }
+
+        /* Glassmorphism Styles */
+        .glass {
+            background: rgba(15, 23, 42, 0.4);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        .glass-panel {
+            background: linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0));
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.18);
+            box-shadow: 0 8px 32px 0 rgba(0,0,0,0.3);
+        }
+
+        /* Neon Glow Effects */
+        .neon-text-blue { text-shadow: 0 0 10px #3b82f6, 0 0 20px #3b82f6; }
+        .neon-text-green { text-shadow: 0 0 10px #10b981, 0 0 20px #10b981; }
+        .neon-text-red { text-shadow: 0 0 10px #ef4444, 0 0 20px #ef4444; }
+        
+        .neon-border-blue { box-shadow: 0 0 15px rgba(59, 130, 246, 0.5), inset 0 0 10px rgba(59, 130, 246, 0.3); border: 2px solid #3b82f6; }
+        .neon-border-green { box-shadow: 0 0 15px rgba(16, 185, 129, 0.5), inset 0 0 10px rgba(16, 185, 129, 0.3); border: 2px solid #10b981; }
+
+        /* Custom AR Cursor */
+        #ar-cursor {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: radial-gradient(circle, rgba(56,189,248,1) 0%, rgba(3,105,161,0.5) 100%);
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 9999;
+            box-shadow: 0 0 20px #38bdf8;
+            transition: width 0.1s, height 0.1s, background 0.2s;
+            display: none; /* Hidden until face detected */
+        }
+        
+        #ar-cursor.hovering {
+            width: 45px;
+            height: 45px;
+            background: radial-gradient(circle, rgba(16,185,129,1) 0%, rgba(4,120,87,0.5) 100%);
+            box-shadow: 0 0 30px #10b981;
+        }
+
+        #ar-cursor.blinking {
+            width: 20px;
+            height: 20px;
+            background: radial-gradient(circle, rgba(239,68,68,1) 0%, rgba(185,28,28,0.5) 100%);
+            box-shadow: 0 0 40px #ef4444;
+        }
+
+        /* Animations */
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop-in { animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        
+        @keyframes pulse-fast {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        .animate-pulse-fast { animation: pulse-fast 1s infinite; }
+
+        /* Interactive Elements styling */
+        .option-btn {
+            transition: all 0.3s ease;
+            transform-origin: center;
+        }
+        .option-btn:hover, .option-btn.ar-hover {
+            transform: scale(1.05);
+            background: rgba(255, 255, 255, 0.2);
+            border-color: #38bdf8;
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.5);
+        }
+        
+        /* Video & Canvas background */
+        #video-element { display: none; }
+        #canvas-overlay {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: -1;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body class="relative h-screen w-screen">
+
+    <!-- Video & Canvas for MediaPipe & Particles -->
+    <video id="video-element" autoplay playsinline></video>
+    <canvas id="canvas-overlay"></canvas>
+    
+    <!-- AR Cursor -->
+    <div id="ar-cursor"></div>
+
+    <!-- MAIN UI CONTAINER -->
+    <div id="ui-container" class="absolute inset-0 flex flex-col justify-between p-4 sm:p-6 pointer-events-none">
+        
+        <!-- HUD (Top Bar) -->
+        <header class="flex justify-between items-start w-full">
+            <div class="glass px-4 py-2 rounded-2xl pointer-events-auto flex flex-col items-center">
+                <span id="hud-level" class="text-xs font-bold text-cyan-300 tracking-wider">STAGE 1/3</span>
+                <p class="text-xs text-gray-300">SCORE</p>
+                <p id="hud-score" class="text-2xl font-bold neon-text-blue">0</p>
+            </div>
+            
+            <div class="flex flex-col items-center">
+                <div class="glass px-6 py-2 rounded-full pointer-events-auto border-t-2 border-b-2 border-transparent">
+                    <p id="hud-timer" class="text-3xl font-bold">⏱ 30s</p>
+                </div>
+                <p id="hud-hint" class="text-yellow-300 text-sm mt-2 font-semibold bg-black bg-opacity-50 px-3 py-1 rounded-full hidden animate-pulse-fast">
+                    💡 Hint: ...
+                </p>
+            </div>
+
+            <div class="text-right">
+                <div class="glass px-4 py-2 rounded-2xl pointer-events-auto mb-2">
+                    <p class="text-sm text-gray-300">COMBO</p>
+                    <p id="hud-combo" class="text-xl font-bold text-orange-400">x1</p>
+                </div>
+                <!-- FPS Counter -->
+                <div class="glass px-2 py-1 rounded-lg pointer-events-auto text-xs opacity-70">
+                    FPS: <span id="hud-fps">0</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- SCREEN: START -->
+        <div id="screen-start" class="absolute inset-0 flex items-center justify-center pointer-events-auto z-10 transition-opacity duration-500">
+            <div class="glass-panel p-8 rounded-3xl max-w-lg text-center animate-pop-in">
+                <div class="text-6xl mb-4">🧬👁️</div>
+                <h1 class="text-4xl font-extrabold mb-2 neon-text-blue">Nutrient Eye Quiz</h1>
+                <p class="text-gray-200 mb-6">ภารกิจเรียนรู้สารอาหาร 3 ด่าน! ใช้ <b>"ใบหน้า"</b> บังคับเป้าหมาย และ <b>"กะพริบตา"</b> เพื่อเลือกคำตอบ (หรือใช้เมาส์/สัมผัสหน้าจอ)</p>
+                
+                <div id="loading-status" class="text-yellow-400 mb-6 font-semibold">
+                    <svg class="animate-spin h-5 w-5 mr-3 inline-block" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    กำลังโหลด AI ตรวจจับใบหน้า...
+                </div>
+
+                <button id="btn-start" class="w-full py-4 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-2xl text-xl font-bold shadow-lg hover:shadow-cyan-500/50 transition-all transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                    เข้าสู่ภารกิจ
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN: LEVEL INTRO & SCIENCE TRIVIA MODAL -->
+        <div id="screen-level-intro" class="absolute inset-0 flex items-center justify-center z-20 hidden pointer-events-auto bg-black bg-opacity-60 backdrop-blur-md transition-opacity duration-300 opacity-0">
+            <div class="glass-panel p-6 sm:p-8 rounded-3xl max-w-xl w-full mx-4 text-center animate-pop-in border-t-4 border-cyan-400">
+                <div class="inline-block px-4 py-1 bg-cyan-500 bg-opacity-20 rounded-full text-cyan-300 font-bold text-sm mb-2 border border-cyan-400/30" id="intro-level-badge">
+                    ด่านที่ 1 จาก 3
+                </div>
+                <h2 id="intro-level-title" class="text-2xl sm:text-3xl font-extrabold mb-3 neon-text-blue">
+                    ขุมพลังแห่งชีวิต
+                </h2>
+                
+                <!-- เกร็ดความรู้วิทยาศาสตร์ -->
+                <div class="bg-slate-900/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 mb-6 text-left shadow-inner">
+                    <div class="flex items-center gap-2 mb-3 text-yellow-300 font-bold text-base sm:text-lg border-b border-slate-700 pb-2">
+                        <span>💡 เกร็ดความรู้วิทยาศาสตร์ประจำด่าน:</span>
+                    </div>
+                    <div id="intro-level-trivia" class="text-gray-200 text-sm sm:text-base leading-relaxed space-y-2 max-h-56 overflow-y-auto pr-1">
+                        <!-- Trivia content loaded dynamically -->
+                    </div>
+                </div>
+
+                <button id="btn-start-level" class="w-full py-3.5 bg-gradient-to-r from-cyan-500 to-blue-600 rounded-2xl text-lg font-bold shadow-lg hover:shadow-cyan-500/50 transition-all transform hover:scale-105 pointer-events-auto">
+                    🚀 พร้อมแล้ว! เริ่มลุยด่านนี้
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN: GAMEPLAY (Question & Options) -->
+        <div id="screen-game" class="flex-1 flex flex-col justify-center items-center w-full max-w-4xl mx-auto pointer-events-none hidden opacity-0 transition-opacity duration-300">
+            
+            <div class="glass-panel p-4 sm:p-6 rounded-3xl w-full mb-4 sm:mb-6 text-center animate-pop-in relative">
+                <span class="absolute -top-4 left-1/2 transform -translate-x-1/2 bg-blue-600 px-4 py-1 rounded-full text-sm font-bold shadow-lg">
+                    คำถามที่ <span id="q-number">1</span>/5
+                </span>
+
+                <!-- ภาพจริงประกอบคำถาม -->
+                <div class="w-full max-w-xs sm:max-w-sm mx-auto mt-2 mb-3 overflow-hidden rounded-2xl border border-cyan-400/40 shadow-xl bg-slate-900/60 relative group">
+                    <img id="question-image" src="" alt="ภาพประกอบคำถาม" class="w-full h-32 sm:h-44 object-cover rounded-2xl transition-transform duration-500 group-hover:scale-105" onerror="this.src='https://placehold.co/600x400/0f172a/38bdf8?text=Nutrient+Science'">
+                    <div class="absolute inset-0 ring-1 ring-inset ring-white/10 rounded-2xl pointer-events-none"></div>
+                </div>
+
+                <h2 id="question-text" class="text-xl md:text-2xl font-bold mt-1 leading-relaxed">
+                    อาหารประเภทใดช่วยซ่อมแซมส่วนที่สึกหรอของร่างกาย?
+                </h2>
+            </div>
+
+            <!-- Options Grid -->
+            <div id="options-container" class="grid grid-cols-2 gap-4 w-full">
+                <!-- Option buttons will be generated here -->
+            </div>
+        </div>
+
+        <!-- SCREEN: FEEDBACK MODAL (Correct/Incorrect) -->
+        <div id="screen-feedback" class="absolute inset-0 flex items-center justify-center z-20 hidden pointer-events-none bg-black bg-opacity-40 backdrop-blur-sm transition-opacity duration-300 opacity-0">
+            <div id="feedback-panel" class="glass-panel p-8 rounded-3xl text-center max-w-md transform scale-90 transition-transform duration-300">
+                <div id="feedback-icon" class="text-7xl mb-4 drop-shadow-lg">✅</div>
+                <h2 id="feedback-title" class="text-3xl font-bold mb-2">ถูกต้อง!</h2>
+                <p id="feedback-desc" class="text-lg text-gray-200 mb-6">โปรตีนช่วยเสริมสร้างกล้ามเนื้อ</p>
+                <button id="btn-next" class="px-8 py-3 bg-white text-black font-bold rounded-full hover:bg-gray-200 transition-colors pointer-events-auto shadow-[0_0_15px_rgba(255,255,255,0.5)]">
+                    ไปต่อ ➔
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN: END GAME -->
+        <div id="screen-end" class="absolute inset-0 flex items-center justify-center pointer-events-auto z-30 hidden backdrop-blur-md bg-gray-900 bg-opacity-80 transition-opacity duration-500 opacity-0">
+            <div class="glass-panel p-8 rounded-3xl max-w-lg w-full text-center border-t-4 border-blue-500">
+                <div class="text-6xl mb-2">🏆</div>
+                <h1 id="end-title" class="text-4xl font-extrabold mb-1 neon-text-blue">🎉 Congratulations!</h1>
+                <p class="text-xl text-gray-300 mb-6">คุณผ่านภารกิจทั้ง 3 ด่านและเรียนรู้เรื่องสารอาหารเรียบร้อยแล้ว!</p>
+                
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <div class="bg-black bg-opacity-40 p-4 rounded-xl">
+                        <p class="text-gray-400 text-sm">คะแนนรวม 3 ด่าน</p>
+                        <p id="end-score" class="text-3xl font-bold text-blue-400">0</p>
+                    </div>
+                    <div class="bg-black bg-opacity-40 p-4 rounded-xl">
+                        <p class="text-gray-400 text-sm">ระดับความเชี่ยวชาญ</p>
+                        <p id="end-rank" class="text-3xl font-bold text-yellow-400">S</p>
+                    </div>
+                </div>
+
+                <button id="btn-restart" class="w-full py-4 bg-gradient-to-r from-green-500 to-teal-600 rounded-2xl text-xl font-bold shadow-lg hover:scale-105 transition-transform">
+                    เล่นอีกครั้ง
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * STREAMING_CHUNK: Defining game levels with real images for every question...
+         * 1. GAME DATA & LEVELS (3 ด่าน พร้อมภาพประกอบและเกร็ดความรู้)
+         */
+        const levelsData = [
+            {
+                id: 1,
+                title: "ด่านที่ 1: ขุมพลังแห่งชีวิต (สารอาหารให้พลังงาน)",
+                trivia: `
+                    <p>🔥 <b>สารอาหารที่ให้พลังงาน (Macronutrients)</b> มี 3 ประเภทหลัก:</p>
+                    <ul class="list-disc list-inside space-y-1 text-gray-300">
+                        <li>🌾 <b>คาร์โบไฮเดรต:</b> แหล่งพลังงานหลัก (ให้ 4 kcal/กรัม) พบในข้าว แป้ง น้ำตาล เผือก มัน</li>
+                        <li>🥩 <b>โปรตีน:</b> เสริมสร้างและซ่อมแซมส่วนที่สึกหรอ (ให้ 4 kcal/กรัม) พบในเนื้อสัตว์ นม ไข่ ถั่ว</li>
+                        <li>🥑 <b>ไขมัน:</b> ให้พลังงานสูงที่สุด (ให้ 9 kcal/กรัม) ช่วยให้ความอบอุ่นและช่วยดูดซึมวิตามิน A, D, E, K</li>
+                    </ul>
+                `,
+                questions: [
+                    {
+                        q: "ข้าว, แป้ง, เผือก, มัน และน้ำตาล จัดอยู่ในสารอาหารประเภทใด?",
+                        image: "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=600&q=80",
+                        options: ["คาร์โบไฮเดรต", "โปรตีน", "ไขมัน", "วิตามิน"],
+                        correct: 0,
+                        hint: "เป็นแหล่งพลังงานหลักของร่างกาย ให้พลังงาน 4 kcal/กรัม",
+                        feedback: "คาร์โบไฮเดรต เป็นสารอาหารหลักที่ถูกย่อยเป็นน้ำตาลกลูโคส เพื่อใช้เป็นพลังงานแก่เซลล์ในการทำกิจกรรมต่างๆ"
+                    },
+                    {
+                        q: "สารอาหารประเภทใดมีหน้าที่หลักในการ 'ซ่อมแซมส่วนที่สึกหรอ' และสร้างภูมิคุ้มกัน?",
+                        image: "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?auto=format&fit=crop&w=600&q=80",
+                        options: ["วิตามิน", "เกลือแร่", "โปรตีน", "น้ำ"],
+                        correct: 2,
+                        hint: "พบมากใน เนื้อสัตว์ นม ไข่ ถั่วเหลือง",
+                        feedback: "โปรตีน ทำหน้าที่สร้างเนื้อเยื่อ กล้ามเนื้อ เอนไซม์ และซ่อมแซมเซลล์ที่ได้รับความเสียหาย"
+                    },
+                    {
+                        q: "ไขมัน 1 กรัม ให้พลังงานแก่ร่างกายกี่กิโลแคลอรี (kcal)?",
+                        image: "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?auto=format&fit=crop&w=600&q=80",
+                        options: ["4 kcal", "7 kcal", "9 kcal", "12 kcal"],
+                        correct: 2,
+                        hint: "ไขมันให้พลังงานสูงที่สุดในบรรดาสารอาหารทั้งหมด",
+                        feedback: "ไขมัน ให้พลังงานสูงถึง 9 kcal ต่อกรัม ซึ่งมากกว่าคาร์โบไฮเดรตและโปรตีนถึงสองเท่า!"
+                    }
+                ]
+            },
+            {
+                id: 2,
+                title: "ด่านที่ 2: โล่ปกป้องร่างกาย (สารอาหารไม่ให้พลังงาน)",
+                trivia: `
+                    <p>🛡️ <b>สารอาหารที่ไม่ให้พลังงาน แต่ขาดไม่ได้</b> มี 3 ประเภท:</p>
+                    <ul class="list-disc list-inside space-y-1 text-gray-300">
+                        <li>🍊 <b>วิตามิน:</b> ช่วยควบคุมการทำงานของอวัยวะ ป้องกันโรค พบมากในผักและผลไม้</li>
+                        <li>🥦 <b>เกลือแร่ (แร่ธาตุ):</b> เป็นส่วนประกอบของกระดูก ฟัน และเลือด เช่น แคลเซียม เหล็ก ไอโอดีน</li>
+                        <li>💧 <b>น้ำ:</b> เป็นส่วนประกอบ 60-70% ของร่างกาย ช่วยลำเลียงสารอาหาร ขับของเสีย และคุมอุณหภูมิ</li>
+                    </ul>
+                `,
+                questions: [
+                    {
+                        q: "ผลไม้ต่างๆ เช่น ส้ม มะละกอ และฝรั่ง เป็นแหล่งอุดมด้วยสารอาหารประเภทใดมากที่สุด?",
+                        image: "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab5b?auto=format&fit=crop&w=600&q=80",
+                        options: ["วิตามิน", "โปรตีน", "ไขมัน", "คาร์โบไฮเดรต"],
+                        correct: 0,
+                        hint: "ช่วยบำรุงผิวพรรณ ป้องกันโรค ไม่ให้พลังงานโดยตรง",
+                        feedback: "วิตามิน ในผลไม้ช่วยให้ระบบอวัยวะทำงานได้อย่างมีประสิทธิภาพและเสริมสร้างภูมิคุ้มกัน"
+                    },
+                    {
+                        q: "แคลเซียมและฟอสฟอรัส เป็นเกลือแร่สำคัญที่ช่วยบำรุงสิ่งใดในร่างกาย?",
+                        image: "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=600&q=80",
+                        options: ["ผิวพรรณและผม", "กระดูกและฟัน", "ระบบย่อยอาหาร", "สายตาและการมองเห็น"],
+                        correct: 1,
+                        hint: "พบมากในนม นมถั่วเหลือง และปลาตัวเล็กที่กินได้ทั้งตัว",
+                        feedback: "แคลเซียมและฟอสฟอรัส เป็นแร่ธาตุหลักที่สร้างความแข็งแรงให้แก่โครงสร้างกระดูกและฟัน"
+                    },
+                    {
+                        q: "น้ำ มีบทบาทสำคัญอย่างไรต่อร่างกายมนุษย์?",
+                        image: "https://images.unsplash.com/photo-1523362628745-0c100150b504?auto=format&fit=crop&w=600&q=80",
+                        options: ["ให้พลังงานสูงที่สุด", "ควบคุมอุณหภูมิและลำเลียงสาร", "สร้างกล้ามเนื้อ", "ป้องกันการติดเชื้อไวรัส"],
+                        correct: 1,
+                        hint: "เป็นส่วนประกอบหลักของเลือดและเซลล์ทั่วร่างกาย",
+                        feedback: "น้ำ ช่วยปรับสมดุลอุณหภูมิร่างกาย ลำเลียงก๊าซและสารอาหาร รวมถึงช่วยขับถ่ายของเสียออกทางเหงื่อและปัสสาวะ"
+                    }
+                ]
+            },
+            {
+                id: 3,
+                title: "ด่านที่ 3: สุขภาพและโรคขาดสารอาหาร (โภชนาการสมดุล)",
+                trivia: `
+                    <p>🏥 <b>การรับประทานอาหารไม่สมดุลอาจทำให้เกิดโรคขาดสารอาหาร:</b></p>
+                    <ul class="list-disc list-inside space-y-1 text-gray-300">
+                        <li>👁️ <b>ขาดวิตามิน A:</b> มองไม่เห็นในที่สลัว (โรคตาฟาง) พบในแครอท ฟักทอง ผักเขียว</li>
+                        <li>🍋 <b>ขาดวิตามิน C:</b> เลือดออกตามไรฟัน (โรคลักปิดลักเปิด) และป่วยง่าย</li>
+                        <li>🦴 <b>ขาดแคลเซียม / วิตามิน D:</b> โรคกระดูกอ่อน กระดูกเปราะหักง่าย</li>
+                        <li>🩸 <b>ขาดธาตุเหล็ก:</b> โรคโลหิตจาง อ่อนเพลีย ตัวซีด</li>
+                    </ul>
+                `,
+                questions: [
+                    {
+                        q: "หากมีอาการเลือดออกตามไรฟันเมื่อแปรงฟัน แสดงว่าร่างกายอาจกำลังขาดวิตามินชนิดใด?",
+                        image: "https://images.unsplash.com/photo-1590004953392-5aba2e72269a?auto=format&fit=crop&w=600&q=80",
+                        options: ["วิตามิน A", "วิตามิน B", "วิตามิน C", "วิตามิน D"],
+                        correct: 2,
+                        hint: "พบมากในผลไม้รสเปรี้ยว เช่น ฝรั่ง ส้ม มะนาว",
+                        feedback: "การขาดวิตามิน C ทำให้หลอดเลือดฝอยเปราะแตกง่าย ส่งผลให้เกิดโรคลักปิดลักเปิดหรือเลือดออกตามไรฟัน"
+                    },
+                    {
+                        q: "วิตามิน A มีประโยชน์ในการบำรุงสายตา พบมากในผักผลไม้ที่มีสีลักษณะใด?",
+                        image: "https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?auto=format&fit=crop&w=600&q=80",
+                        options: ["สีขาวและดำ", "สีเหลือง ส้ม และเขียวเข้ม", "สีน้ำเงินและฟ้า", "สีน้ำตาล"],
+                        correct: 1,
+                        hint: "เช่น แครอท ฟักทอง มะละกอสุก ตำลึง",
+                        feedback: "ผักผลไม้สีเหลือง ส้ม และเขียวเข้ม มีสารเบต้าแคโรทีน ซึ่งเปลี่ยนเป็นวิตามิน A ช่วยบำรุงสายตาและการมองเห็นในมืด"
+                    },
+                    {
+                        q: "หากร่างกายขาด 'ธาตุเหล็ก' จะส่งผลให้เกิดความผิดปกติหรือโรคใด?",
+                        image: "https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&w=600&q=80",
+                        options: ["โรคคอพอก", "โรคโลหิตจาง อ่อนเพลีย", "โรคตาบอดสี", "โรคกระดูกพรุน"],
+                        correct: 1,
+                        hint: "ธาตุเหล็กเป็นส่วนประกอบของฮีโมโกลบินในเม็ดเลือดแดง",
+                        feedback: "ธาตุเหล็ก สร้างฮีโมโกลบินเพื่อลำเลียงออกซิเจนในเลือด หากขาดจะทำให้เกิดภาวะโลหิตจาง เหนื่อยง่าย และหน้าซีด"
+                    }
+                ]
+            }
+        ];
+
+        /**
+         * STREAMING_CHUNK: Initializing Audio System with Tone.js...
+         * 1.5 AUDIO SYSTEM (Tone.js Synth)
+         */
+        const SFX = {
+            synths: {},
+            initialized: false,
+            lastPlayTimes: {},
+            init: async function() {
+                if (this.initialized) return;
+                await Tone.start();
+                
+                // Hover blip
+                this.synths.hover = new Tone.Synth({
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+                this.synths.hover.volume.value = -15;
+
+                // Click sound
+                this.synths.click = new Tone.MembraneSynth({
+                    pitchDecay: 0.05,
+                    octaves: 4,
+                    oscillator: { type: "square" },
+                    envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+                this.synths.click.volume.value = -10;
+
+                // Dedicated Blink synth to prevent scheduling conflicts with Click
+                this.synths.blink = new Tone.MembraneSynth({
+                    pitchDecay: 0.05,
+                    octaves: 4,
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+                this.synths.blink.volume.value = -10;
+
+                // Correct answer (Happy chime)
+                this.synths.correct = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.05, decay: 0.1, sustain: 0.2, release: 1 }
+                }).toDestination();
+                this.synths.correct.volume.value = -8;
+
+                // Wrong answer (Error buzz)
+                this.synths.wrong = new Tone.Synth({
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.05, decay: 0.2, sustain: 0.2, release: 0.5 }
+                }).toDestination();
+                this.synths.wrong.volume.value = -10;
+                
+                // Level Up / Win (Fanfare)
+                this.synths.fanfare = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "square" },
+                    envelope: { attack: 0.1, decay: 0.2, sustain: 0.4, release: 1 }
+                }).toDestination();
+                this.synths.fanfare.volume.value = -10;
+
+                this.initialized = true;
+            },
+
+            // Helper to prevent overlapping note schedule collisions
+            _getSafeTime: function(key, offset = 0) {
+                const now = Tone.now();
+                const last = this.lastPlayTimes[key] || 0;
+                const safeTime = Math.max(now, last + 0.03) + offset;
+                this.lastPlayTimes[key] = safeTime;
+                return safeTime;
+            },
+
+            playHover: function() {
+                if (!this.initialized) return;
+                try {
+                    const t = this._getSafeTime('hover');
+                    this.synths.hover.triggerAttackRelease("C6", "32n", t);
+                } catch(e) {}
+            },
+            playClick: function() {
+                if (!this.initialized) return;
+                try {
+                    const t = this._getSafeTime('click');
+                    this.synths.click.triggerAttackRelease("C2", "16n", t);
+                } catch(e) {}
+            },
+            playBlink: function() {
+                if (!this.initialized) return;
+                try {
+                    const t = this._getSafeTime('blink');
+                    this.synths.blink.triggerAttackRelease("G2", "32n", t);
+                } catch(e) {}
+            },
+            playCorrect: function() {
+                if (!this.initialized) return;
+                try {
+                    const now = Tone.now();
+                    this.synths.correct.triggerAttackRelease(["C5", "E5", "G5"], "8n", now);
+                    this.synths.correct.triggerAttackRelease("C6", "4n", now + 0.15);
+                } catch(e) {}
+            },
+            playWrong: function() {
+                if (!this.initialized) return;
+                try {
+                    const now = Tone.now();
+                    this.synths.wrong.triggerAttackRelease("C3", "8n", now);
+                    this.synths.wrong.triggerAttackRelease("G2", "4n", now + 0.15);
+                } catch(e) {}
+            },
+            playLevelUp: function() {
+                if (!this.initialized) return;
+                try {
+                    const now = Tone.now();
+                    this.synths.fanfare.triggerAttackRelease(["C4", "E4", "G4"], "8n", now);
+                    this.synths.fanfare.triggerAttackRelease(["F4", "A4", "C5"], "8n", now + 0.2);
+                    this.synths.fanfare.triggerAttackRelease(["G4", "B4", "D5"], "8n", now + 0.4);
+                    this.synths.fanfare.triggerAttackRelease(["C5", "E5", "G5", "C6"], "2n", now + 0.6);
+                } catch(e) {}
+            },
+            playWin: function() {
+                if (!this.initialized) return;
+                try {
+                    const now = Tone.now();
+                    this.synths.fanfare.triggerAttackRelease(["C5", "E5", "G5"], "8n", now);
+                    this.synths.fanfare.triggerAttackRelease(["E5", "G5", "C6"], "8n", now + 0.15);
+                    this.synths.fanfare.triggerAttackRelease(["G5", "C6", "E6"], "8n", now + 0.3);
+                    this.synths.fanfare.triggerAttackRelease(["C6", "E6", "G6", "C7"], "1m", now + 0.45);
+                } catch(e) {}
+            }
+        };
+
+        /**
+         * STREAMING_CHUNK: Managing state variables for level progression...
+         * 2. STATE VARIABLES
+         */
+        const STATE = {
+            gameActive: false,
+            currentLevelIndex: 0, // 0, 1, 2
+            currentQuestionIndex: 0, // Question index within level
+            score: 0,
+            combo: 1,
+            timeLeft: 30,
+            timerInterval: null,
+            
+            // AR & Cursor
+            cursorX: window.innerWidth / 2,
+            cursorY: window.innerHeight / 2,
+            targetCursorX: window.innerWidth / 2,
+            targetCursorY: window.innerHeight / 2,
+            isBlinking: false,
+            lastBlinkTime: 0,
+            hoveredElement: null,
+            
+            // Particles & FPS
+            particles: [],
+            lastFrameTime: performance.now(),
+            framesThisSecond: 0,
+            fps: 0
+        };
+
+        // DOM Elements
+        const DOM = {
+            startScreen: document.getElementById('screen-start'),
+            levelIntroScreen: document.getElementById('screen-level-intro'),
+            gameScreen: document.getElementById('screen-game'),
+            feedbackScreen: document.getElementById('screen-feedback'),
+            endScreen: document.getElementById('screen-end'),
+            
+            btnStart: document.getElementById('btn-start'),
+            btnStartLevel: document.getElementById('btn-start-level'),
+            btnNext: document.getElementById('btn-next'),
+            btnRestart: document.getElementById('btn-restart'),
+            loadingStatus: document.getElementById('loading-status'),
+            
+            hudLevel: document.getElementById('hud-level'),
+            hudScore: document.getElementById('hud-score'),
+            hudTimer: document.getElementById('hud-timer'),
+            hudCombo: document.getElementById('hud-combo'),
+            hudHint: document.getElementById('hud-hint'),
+            hudFps: document.getElementById('hud-fps'),
+            
+            introLevelBadge: document.getElementById('intro-level-badge'),
+            introLevelTitle: document.getElementById('intro-level-title'),
+            introLevelTrivia: document.getElementById('intro-level-trivia'),
+            
+            qNumber: document.getElementById('q-number'),
+            questionImage: document.getElementById('question-image'),
+            questionText: document.getElementById('question-text'),
+            optionsContainer: document.getElementById('options-container'),
+            
+            feedbackPanel: document.getElementById('feedback-panel'),
+            feedbackIcon: document.getElementById('feedback-icon'),
+            feedbackTitle: document.getElementById('feedback-title'),
+            feedbackDesc: document.getElementById('feedback-desc'),
+            
+            endScore: document.getElementById('end-score'),
+            endRank: document.getElementById('end-rank'),
+            
+            video: document.getElementById('video-element'),
+            canvas: document.getElementById('canvas-overlay'),
+            arCursor: document.getElementById('ar-cursor')
+        };
+
+        const ctx = DOM.canvas.getContext('2d');
+        let faceMeshConfigured = false;
+
+        /**
+         * -------------------------------------------------------------
+         * 3. UTILITY & MATH FUNCTIONS
+         * -------------------------------------------------------------
+         */
+        function resizeCanvas() {
+            DOM.canvas.width = window.innerWidth;
+            DOM.canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // 2D distance formula
+        function calculateDistance(p1, p2) {
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        // Linear interpolation for smooth cursor movement
+        function lerp(start, end, amt) {
+            return (1 - amt) * start + amt * end;
+        }
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        /**
+         * STREAMING_CHUNK: Implementing game flow, levels, and question management...
+         * 4. GAME MECHANICS (Flow, Level Progression, Score)
+         */
+        function startWholeGame() {
+            STATE.currentLevelIndex = 0;
+            STATE.score = 0;
+            STATE.combo = 1;
+            updateHUD();
+            
+            // Hide start screen and show Level 1 Intro
+            switchScreen(DOM.startScreen, DOM.levelIntroScreen);
+            showLevelIntro();
+        }
+
+        function showLevelIntro() {
+            const level = levelsData[STATE.currentLevelIndex];
+            DOM.introLevelBadge.innerText = `ด่านที่ ${level.id} จาก ${levelsData.length}`;
+            DOM.introLevelTitle.innerText = level.title;
+            DOM.introLevelTrivia.innerHTML = level.trivia;
+            
+            DOM.hudLevel.innerText = `STAGE ${level.id}/${levelsData.length}`;
+        }
+
+        function startCurrentLevel() {
+            STATE.currentQuestionIndex = 0;
+            switchScreen(DOM.levelIntroScreen, DOM.gameScreen);
+            loadQuestion();
+            STATE.gameActive = true;
+        }
+
+        function loadQuestion() {
+            const level = levelsData[STATE.currentLevelIndex];
+            const qData = level.questions[STATE.currentQuestionIndex];
+            
+            DOM.qNumber.innerText = `${STATE.currentQuestionIndex + 1}/${level.questions.length}`;
+            DOM.questionImage.src = qData.image;
+            DOM.questionText.innerText = qData.q;
+            DOM.hudHint.classList.add('hidden');
+            
+            // Create options DOM
+            DOM.optionsContainer.innerHTML = '';
+            qData.options.forEach((opt, index) => {
+                const btn = document.createElement('div');
+                btn.className = 'option-btn glass p-4 sm:p-6 rounded-2xl cursor-pointer pointer-events-auto text-lg sm:text-xl font-semibold flex items-center justify-center min-h-[100px] border border-transparent shadow-lg select-none';
+                btn.innerText = opt;
+                btn.dataset.index = index;
+                
+                // Sound on hover
+                btn.addEventListener('mouseenter', () => SFX.playHover());
+                
+                // Mouse/Touch click fallback
+                btn.addEventListener('click', () => {
+                    SFX.playClick();
+                    handleAnswer(index);
+                });
+                
+                DOM.optionsContainer.appendChild(btn);
+            });
+
+            // Timer setup
+            STATE.timeLeft = 30;
+            updateHUD();
+            clearInterval(STATE.timerInterval);
+            STATE.timerInterval = setInterval(() => {
+                if(!STATE.gameActive) return;
+                STATE.timeLeft--;
+                updateHUD();
+                
+                if(STATE.timeLeft === 15) {
+                    DOM.hudHint.innerText = `💡 Hint: ${qData.hint}`;
+                    DOM.hudHint.classList.remove('hidden');
+                }
+                
+                if(STATE.timeLeft <= 0) {
+                    clearInterval(STATE.timerInterval);
+                    handleAnswer(-1); // Timeout
+                }
+            }, 1000);
+        }
+
+        function handleAnswer(selectedIndex) {
+            if(!STATE.gameActive) return;
+            STATE.gameActive = false;
+            clearInterval(STATE.timerInterval);
+            
+            const level = levelsData[STATE.currentLevelIndex];
+            const qData = level.questions[STATE.currentQuestionIndex];
+            const isCorrect = selectedIndex === qData.correct;
+            
+            if (isCorrect) {
+                SFX.playCorrect();
+            } else {
+                SFX.playWrong();
+            }
+
+            // Highlight buttons
+            const buttons = DOM.optionsContainer.children;
+            for(let i=0; i<buttons.length; i++) {
+                if(i === qData.correct) {
+                    buttons[i].classList.add('bg-green-500', 'bg-opacity-50', 'neon-border-green');
+                } else if(i === selectedIndex && !isCorrect) {
+                    buttons[i].classList.add('bg-red-500', 'bg-opacity-50', 'border-red-500', 'border-2');
+                }
+                buttons[i].classList.remove('ar-hover');
+            }
+
+            setTimeout(() => {
+                if(isCorrect) {
+                    const timeBonus = STATE.timeLeft * 10;
+                    const points = (100 + timeBonus) * STATE.combo;
+                    STATE.score += points;
+                    STATE.combo++;
+                    
+                    DOM.feedbackIcon.innerText = "✅";
+                    DOM.feedbackTitle.innerText = "ยอดเยี่ยม! ถูกต้อง";
+                    DOM.feedbackTitle.className = "text-3xl font-bold mb-2 neon-text-green";
+                    
+                    spawnParticles(window.innerWidth/2, window.innerHeight/2, '#10b981', 30);
+                } else {
+                    STATE.combo = 1;
+                    DOM.feedbackIcon.innerText = "❌";
+                    DOM.feedbackTitle.innerText = selectedIndex === -1 ? "หมดเวลา!" : "ยังไม่ถูกต้อง";
+                    DOM.feedbackTitle.className = "text-3xl font-bold mb-2 neon-text-red";
+                    
+                    spawnParticles(window.innerWidth/2, window.innerHeight/2, '#ef4444', 15);
+                }
+                
+                updateHUD();
+                DOM.feedbackDesc.innerText = qData.feedback;
+                
+                // Show feedback modal
+                DOM.feedbackScreen.classList.remove('hidden');
+                setTimeout(() => {
+                    DOM.feedbackScreen.classList.remove('opacity-0');
+                    DOM.feedbackPanel.classList.remove('scale-90');
+                }, 10);
+
+            }, 800);
+        }
+
+        function nextQuestion() {
+            DOM.feedbackScreen.classList.add('opacity-0');
+            DOM.feedbackPanel.classList.add('scale-90');
+            
+            setTimeout(() => {
+                DOM.feedbackScreen.classList.add('hidden');
+                
+                const level = levelsData[STATE.currentLevelIndex];
+                STATE.currentQuestionIndex++;
+                
+                // Check if current level completed
+                if(STATE.currentQuestionIndex < level.questions.length) {
+                    loadQuestion();
+                    STATE.gameActive = true;
+                } else {
+                    // Level finished -> check if more levels remain
+                    STATE.currentLevelIndex++;
+                    if(STATE.currentLevelIndex < levelsData.length) {
+                        SFX.playLevelUp();
+                        // Switch to next Level Intro & Science Trivia
+                        switchScreen(DOM.gameScreen, DOM.levelIntroScreen);
+                        showLevelIntro();
+                    } else {
+                        SFX.playWin();
+                        // All 3 levels cleared
+                        endGame();
+                    }
+                }
+            }, 300);
+        }
+
+        function endGame() {
+            DOM.gameScreen.classList.add('opacity-0');
+            setTimeout(() => {
+                DOM.gameScreen.classList.add('hidden');
+                
+                let rank = "C";
+                if(STATE.score > 6000) rank = "S 🌟";
+                else if(STATE.score > 4000) rank = "A";
+                else if(STATE.score > 2500) rank = "B";
+                
+                DOM.endScore.innerText = STATE.score;
+                DOM.endRank.innerText = rank;
+                
+                DOM.endScreen.classList.remove('hidden');
+                setTimeout(() => {
+                    DOM.endScreen.classList.remove('opacity-0');
+                    spawnParticles(window.innerWidth/2, window.innerHeight/3, '#f59e0b', 60);
+                }, 10);
+                
+            }, 300);
+        }
+
+        function updateHUD() {
+            DOM.hudScore.innerText = STATE.score;
+            DOM.hudTimer.innerText = `⏱ ${STATE.timeLeft}s`;
+            
+            if(STATE.timeLeft <= 10) DOM.hudTimer.classList.add('text-red-400', 'animate-pulse');
+            else DOM.hudTimer.classList.remove('text-red-400', 'animate-pulse');
+            
+            DOM.hudCombo.innerText = `x${STATE.combo}`;
+        }
+
+        function switchScreen(hideElement, showElement) {
+            hideElement.classList.add('opacity-0');
+            setTimeout(() => {
+                hideElement.classList.add('hidden');
+                showElement.classList.remove('hidden');
+                setTimeout(() => {
+                    showElement.classList.remove('opacity-0');
+                }, 10);
+            }, 400);
+        }
+
+        // Button Event Listeners
+        DOM.btnStart.addEventListener('click', async () => {
+            await SFX.init();
+            SFX.playClick();
+            startWholeGame();
+        });
+        
+        DOM.btnStartLevel.addEventListener('click', () => {
+            SFX.playClick();
+            startCurrentLevel();
+        });
+        
+        DOM.btnNext.addEventListener('click', () => {
+            SFX.playClick();
+            nextQuestion();
+        });
+        
+        DOM.btnRestart.addEventListener('click', () => {
+            SFX.playClick();
+            switchScreen(DOM.endScreen, DOM.startScreen);
+        });
+
+        // Add hover sounds for main buttons
+        [DOM.btnStart, DOM.btnStartLevel, DOM.btnNext, DOM.btnRestart].forEach(btn => {
+            btn.addEventListener('mouseenter', () => SFX.playHover());
+        });
+
+        /**
+         * -------------------------------------------------------------
+         * 5. MEDIAPIPE FACE MESH & AR TRACKING
+         * -------------------------------------------------------------
+         */
+        const faceMesh = new FaceMesh({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+        }});
+        
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true, // Needed for eyes
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        
+        // This array holds the current raw landmarks to be drawn in drawLoop
+        let currentLandmarks = null;
+
+        faceMesh.onResults((results) => {
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                currentLandmarks = results.multiFaceLandmarks[0];
+                
+                // Show AR cursor if hidden
+                if (DOM.arCursor.style.display === 'none' || DOM.arCursor.style.display === '') {
+                    DOM.arCursor.style.display = 'block';
+                }
+
+                // 1. Map Cursor using Nose Tip (Landmark 1 or 4)
+                const nose = currentLandmarks[1];
+                // Mirror mapping: x = (1 - raw_x)
+                STATE.targetCursorX = (1 - nose.x) * window.innerWidth;
+                STATE.targetCursorY = nose.y * window.innerHeight;
+
+                // 2. Detect Blink
+                // Upper lid vs Lower lid distance. 
+                // Left Eye (Screen Right): 159 (top), 145 (bottom)
+                // Right Eye (Screen Left): 386 (top), 374 (bottom)
+                // Normalize by face height (chin 152 to top 10) to account for distance
+                
+                const faceHeight = calculateDistance(
+                    {x: currentLandmarks[10].x, y: currentLandmarks[10].y},
+                    {x: currentLandmarks[152].x, y: currentLandmarks[152].y}
+                );
+
+                const leftEyeOpenness = calculateDistance(
+                    {x: currentLandmarks[159].x, y: currentLandmarks[159].y},
+                    {x: currentLandmarks[145].x, y: currentLandmarks[145].y}
+                ) / faceHeight;
+
+                const rightEyeOpenness = calculateDistance(
+                    {x: currentLandmarks[386].x, y: currentLandmarks[386].y},
+                    {x: currentLandmarks[374].x, y: currentLandmarks[374].y}
+                ) / faceHeight;
+
+                // Threshold for blink (needs tuning based on refineLandmarks, usually around 0.015 - 0.02)
+                const blinkThreshold = 0.02; 
+                
+                if (leftEyeOpenness < blinkThreshold && rightEyeOpenness < blinkThreshold) {
+                    if (!STATE.isBlinking) {
+                        STATE.isBlinking = true;
+                        handleBlink();
+                    }
+                } else {
+                    STATE.isBlinking = false;
+                    DOM.arCursor.classList.remove('blinking');
+                }
+
+            } else {
+                currentLandmarks = null;
+                DOM.arCursor.style.display = 'none';
+            }
+        });
+
+        // Initialize Camera
+        const camera = new Camera(DOM.video, {
+            onFrame: async () => {
+                await faceMesh.send({image: DOM.video});
+                if(!faceMeshConfigured) {
+                    faceMeshConfigured = true;
+                    // Enable start button
+                    DOM.loadingStatus.innerHTML = "<span class='text-green-400'>✅ ตรวจจับใบหน้าพร้อมแล้ว!</span>";
+                    DOM.btnStart.disabled = false;
+                }
+            },
+            width: 640,
+            height: 480
+        });
+        
+        // Start camera stream immediately to get permission
+        camera.start().catch(err => {
+            console.error("Camera error:", err);
+            DOM.loadingStatus.innerHTML = "<span class='text-red-400'>❌ ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตการใช้กล้อง (ยังสามารถใช้เมาส์เล่นได้)</span>";
+            DOM.btnStart.disabled = false; // Allow play without cam
+        });
+
+        /**
+         * -------------------------------------------------------------
+         * 6. AR INTERACTION LOGIC
+         * -------------------------------------------------------------
+         */
+        function handleBlink() {
+            // Prevent spam clicking
+            const now = Date.now();
+            if (now - STATE.lastBlinkTime < 500) return; 
+            STATE.lastBlinkTime = now;
+            
+            DOM.arCursor.classList.add('blinking');
+            SFX.playBlink();
+            
+            // If hovering over an element, trigger click
+            if (STATE.hoveredElement) {
+                STATE.hoveredElement.click();
+                
+                // Small visual pop on the cursor
+                DOM.arCursor.style.transform = 'translate(-50%, -50%) scale(1.5)';
+                setTimeout(() => {
+                    DOM.arCursor.style.transform = 'translate(-50%, -50%) scale(1)';
+                }, 150);
+            }
+        }
+
+        function checkARCollisions() {
+            // Elements we care about colliding with AR cursor
+            const interactables = [
+                DOM.btnStart,
+                DOM.btnStartLevel, 
+                DOM.btnNext, 
+                DOM.btnRestart,
+                ...DOM.optionsContainer.children
+            ];
+
+            let foundHover = null;
+            
+            for(let el of interactables) {
+                if(el.offsetParent === null) continue; 
+                
+                const rect = el.getBoundingClientRect();
+                
+                if (STATE.cursorX >= rect.left && STATE.cursorX <= rect.right &&
+                    STATE.cursorY >= rect.top && STATE.cursorY <= rect.bottom) {
+                    
+                    foundHover = el;
+                    break;
+                }
+            }
+
+            if (foundHover !== STATE.hoveredElement) {
+                if(STATE.hoveredElement) {
+                    STATE.hoveredElement.classList.remove('ar-hover');
+                }
+                
+                STATE.hoveredElement = foundHover;
+                
+                if(STATE.hoveredElement) {
+                    STATE.hoveredElement.classList.add('ar-hover');
+                    DOM.arCursor.classList.add('hovering');
+                    SFX.playHover();
+                } else {
+                    DOM.arCursor.classList.remove('hovering');
+                }
+            }
+        }
+
+        // Mouse Fallback for checking logic without camera
+        document.addEventListener('mousemove', (e) => {
+            if(!currentLandmarks) {
+                STATE.cursorX = e.clientX;
+                STATE.cursorY = e.clientY;
+                DOM.arCursor.style.left = STATE.cursorX + 'px';
+                DOM.arCursor.style.top = STATE.cursorY + 'px';
+                checkARCollisions();
+            }
+        });
+
+        /**
+         * -------------------------------------------------------------
+         * 7. PARTICLES & CANVAS RENDERING ENGINE
+         * -------------------------------------------------------------
+         */
+        
+        function spawnParticles(x, y, color, count) {
+            for(let i=0; i<count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 5 + 2;
+                STATE.particles.push({
+                    x: x,
+                    y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    radius: Math.random() * 4 + 2,
+                    color: color,
+                    life: 1.0, // 1.0 to 0.0
+                    decay: Math.random() * 0.02 + 0.01
+                });
+            }
+        }
+
+        function drawParticles() {
+            for(let i = STATE.particles.length - 1; i >= 0; i--) {
+                const p = STATE.particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= p.decay;
+                
+                if(p.life <= 0) {
+                    STATE.particles.splice(i, 1);
+                    continue;
+                }
+                
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life;
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1.0; // Reset
+        }
+
+        function drawLandmarks() {
+            if(!currentLandmarks) return;
+            
+            ctx.save();
+            // We need to mirror the landmarks because the video is drawn mirrored
+            ctx.translate(DOM.canvas.width, 0);
+            ctx.scale(-1, 1);
+
+            // Function to draw connecting lines
+            function drawPath(indices, color, lineWidth, close=false) {
+                ctx.beginPath();
+                for (let i = 0; i < indices.length; i++) {
+                    const lm = currentLandmarks[indices[i]];
+                    const x = lm.x * DOM.canvas.width;
+                    const y = lm.y * DOM.canvas.height;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                if(close) ctx.closePath();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = lineWidth;
+                ctx.stroke();
+            }
+
+            // Right Eye (Indices in un-mirrored space, but drawn mirrored)
+            const rightEye = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398];
+            // Left Eye
+            const leftEye = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+
+            // Draw eye contours to show detection is working (Sci-Fi vibe)
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#38bdf8';
+            drawPath(rightEye, 'rgba(56, 189, 248, 0.7)', 2, true);
+            drawPath(leftEye, 'rgba(56, 189, 248, 0.7)', 2, true);
+            
+            // Draw Nose bridge for cursor reference
+            drawPath([168, 6, 197, 195, 5, 4, 1], 'rgba(255, 255, 255, 0.3)', 1);
+
+            ctx.restore();
+        }
+
+        /**
+         * MAIN GAME LOOP
+         */
+        function drawLoop(timestamp) {
+            // FPS Calculation
+            STATE.framesThisSecond++;
+            if (timestamp > STATE.lastFrameTime + 1000) {
+                STATE.fps = STATE.framesThisSecond;
+                DOM.hudFps.innerText = STATE.fps;
+                STATE.framesThisSecond = 0;
+                STATE.lastFrameTime = timestamp;
+            }
+
+            // Clear Canvas
+            ctx.clearRect(0, 0, DOM.canvas.width, DOM.canvas.height);
+
+            // 1. Draw Mirrored Video Background
+            if (DOM.video.readyState >= 2) {
+                ctx.save();
+                ctx.translate(DOM.canvas.width, 0);
+                ctx.scale(-1, 1);
+                
+                // Calculate cover aspect ratio
+                const vRatio = DOM.video.videoWidth / DOM.video.videoHeight;
+                const cRatio = DOM.canvas.width / DOM.canvas.height;
+                let drawWidth, drawHeight, startX, startY;
+                
+                if (cRatio > vRatio) {
+                    drawWidth = DOM.canvas.width;
+                    drawHeight = drawWidth / vRatio;
+                    startX = 0;
+                    startY = (DOM.canvas.height - drawHeight) / 2;
+                } else {
+                    drawHeight = DOM.canvas.height;
+                    drawWidth = drawHeight * vRatio;
+                    startY = 0;
+                    startX = (DOM.canvas.width - drawWidth) / 2;
+                }
+                
+                ctx.globalAlpha = 0.6; // Slightly dim video for UI contrast
+                ctx.drawImage(DOM.video, startX, startY, drawWidth, drawHeight);
+                ctx.restore();
+            }
+
+            // 2. Draw Face Landmarks visualization
+            drawLandmarks();
+
+            // 3. Update & Draw AR Cursor smoothly
+            if (currentLandmarks) {
+                STATE.cursorX = lerp(STATE.cursorX, STATE.targetCursorX, 0.2); // Smooth movement
+                STATE.cursorY = lerp(STATE.cursorY, STATE.targetCursorY, 0.2);
+                
+                DOM.arCursor.style.left = STATE.cursorX + 'px';
+                DOM.arCursor.style.top = STATE.cursorY + 'px';
+                
+                // Check collisions with HTML buttons
+                checkARCollisions();
+            }
+
+            // 4. Draw Particles
+            drawParticles();
+
+            // Loop
+            requestAnimationFrame(drawLoop);
+        }
+
+        // Start render loop
+        requestAnimationFrame(drawLoop);
+
+    </script>
+</body>
+</html>
